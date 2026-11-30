@@ -60,6 +60,12 @@ def mainPage() {
                 List activeRecipients = getActiveSmsDevices()
                 paragraph "Destinataires SMS actifs : " + (activeRecipients ? (activeRecipients.size() + " personne(s)") : "Personne")
                 paragraph "Etat actuel : " + (state.currentAdvice ?: "En attente")
+                if (settings.thermostatDevice) {
+                    def t = settings.thermostatDevice
+                    paragraph "Ventilateur thermostat : mode " + fmt(t.currentValue("thermostatFanMode")) +
+                        (t.hasAttribute("fanMinOnTime") ? (" / min. par heure " + fmt(t.currentValue("fanMinOnTime"))) : "") +
+                        (state.thermoFanByApp ? (" (pilote par l app, methode " + state.thermoFanMethod + ")") : "")
+                }
 
                 List<String> allExcluded = []
                 if (ind.excludedNames) allExcluded.addAll(ind.excludedNames)
@@ -146,7 +152,14 @@ def mainPage() {
         }
 
         section("8. Ventilation") {
-            input "thermostatDevice", "capability.thermostat", title: "Thermostat Ecobee", required: false, multiple: false
+            input "thermostatDevice", "capability.thermostat", title: "Thermostat Ecobee", required: false, multiple: false, submitOnChange: true
+            input "fanMethod", "enum", title: "Methode de commande du ventilateur du thermostat",
+                options: ["minOnTime": "Temps min. de ventilation (sans hold, la programmation continue)", "hold": "Fan On (cree un hold qui gele les consignes)"],
+                defaultValue: "minOnTime", required: true
+            input "fanMinOnTimeActive", "number", title: "Minutes de ventilation par heure quand l app ventile (5-55)", defaultValue: 55, range: "5..55", required: true
+            if (settings.thermostatDevice && (settings.fanMethod ?: "minOnTime") == "minOnTime" && !settings.thermostatDevice.hasCommand("setFanMinOnTime")) {
+                paragraph "Attention : ce thermostat n a pas la commande setFanMinOnTime. L app utilisera Fan On / Fan Auto (avec hold)."
+            }
             input "fanSwitch", "capability.switch", title: "Interrupteur Echangeur", required: false, multiple: false
             input "contactSensors", "capability.contactSensor", title: "Capteurs de fenetres (affichage seulement)", required: false, multiple: true
         }
@@ -463,18 +476,17 @@ def manageVentilation(boolean shouldRunFan) {
     def thermo = settings.thermostatDevice
     def sw = settings.fanSwitch
     if (shouldRunFan) {
-        if (thermo && thermo.currentValue("thermostatFanMode") != "on") {
-            thermo.fanOn()
-            state.thermoFanByApp = true
-        }
+        if (thermo) startThermostatFan(thermo)
         if (sw && sw.currentValue("switch") != "on") {
             sw.on()
             state.switchByApp = true
         }
     } else {
         if (state.thermoFanByApp) {
-            if (thermo && thermo.currentValue("thermostatFanMode") != "auto") thermo.fanAuto()
+            if (thermo) stopThermostatFan(thermo)
             state.thermoFanByApp = false
+            state.remove("thermoFanMethod")
+            state.remove("savedFanMinOnTime")
         }
         if (state.switchByApp) {
             if (sw && sw.currentValue("switch") != "off") sw.off()
@@ -483,10 +495,58 @@ def manageVentilation(boolean shouldRunFan) {
     }
 }
 
+boolean useMinOnTime(thermo) {
+    return ((settings.fanMethod ?: "minOnTime") == "minOnTime") && thermo.hasCommand("setFanMinOnTime")
+}
+
+// Temps min. de ventilation : simple reglage du thermostat, aucun hold.
+// La programmation (consignes, conforts) continue de s'appliquer normalement.
+def startThermostatFan(thermo) {
+    String wanted = useMinOnTime(thermo) ? "minOnTime" : "hold"
+    if (state.thermoFanByApp && state.thermoFanMethod && state.thermoFanMethod != wanted) {
+        // Methode changee pendant que l'app ventilait : on defait l'ancienne avant d'appliquer la nouvelle.
+        stopThermostatFan(thermo)
+        state.thermoFanByApp = false
+        state.remove("thermoFanMethod")
+        state.remove("savedFanMinOnTime")
+    }
+    if (wanted == "minOnTime") {
+        int target = Math.max(5, Math.min(55, intSetting("fanMinOnTimeActive", 55)))
+        def raw = thermo.currentValue("fanMinOnTime")
+        int current = (raw != null) ? (raw as BigDecimal).intValue() : 0
+        if (!state.thermoFanByApp) {
+            if (current >= target) return   // deja au moins a ce niveau : rien a faire
+            state.savedFanMinOnTime = current
+            state.thermoFanMethod = "minOnTime"
+            state.thermoFanByApp = true
+        }
+        if (state.thermoFanMethod == "minOnTime" && current != target) thermo.setFanMinOnTime(target)
+    } else {
+        if (thermo.currentValue("thermostatFanMode") != "on") {
+            thermo.fanOn()
+            if (!state.thermoFanByApp) state.thermoFanMethod = "hold"
+            state.thermoFanByApp = true
+        }
+    }
+}
+
+def stopThermostatFan(thermo) {
+    if (state.thermoFanMethod == "minOnTime" && thermo.hasCommand("setFanMinOnTime")) {
+        // Remet la valeur d'avant l'intervention de l'app (ex. 10 min/h), pas 0.
+        int saved = (state.savedFanMinOnTime != null) ? (state.savedFanMinOnTime as Integer) : 0
+        def raw = thermo.currentValue("fanMinOnTime")
+        int current = (raw != null) ? (raw as BigDecimal).intValue() : -1
+        if (current != saved) thermo.setFanMinOnTime(saved)
+    } else {
+        if (thermo.currentValue("thermostatFanMode") != "auto") thermo.fanAuto()
+    }
+}
+
 def migrateFanState() {
     if (state.fanControlledByApp != null) {
         if (state.fanControlledByApp) {
             state.thermoFanByApp = true
+            state.thermoFanMethod = "hold"
             state.switchByApp = true
         }
         state.remove("fanControlledByApp")
