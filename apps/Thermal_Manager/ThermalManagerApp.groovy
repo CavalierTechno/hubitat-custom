@@ -21,9 +21,10 @@ def mainPage() {
 
         if (settings.outdoorWeather && settings.indoorTempSensors) {
             section("Etat Thermique, Air et Humidite Actuel") {
-                Map ext = getOutdoorWeatherData(settings.outdoorWeather)
-                Map ind = getIndoorAverageData(settings.indoorTempSensors, settings.indoorHumSensors)
-                Map air = getAirQualityData(settings.airQualitySensors, false)
+                List<String> staleIds = currentStaleIds()
+                Map ext = getOutdoorWeatherData(settings.outdoorWeather, staleIds)
+                Map ind = getIndoorAverageData(settings.indoorTempSensors, settings.indoorHumSensors, staleIds)
+                Map air = getAirQualityData(settings.airQualitySensors, false, staleIds)
 
                 if (ind.temperature != null) {
                     paragraph "Interieur : Moyenne " + fmt(ind.temperature) + " C (Ecart: " + fmt(ind.tempSpread) + " C) / Humidite: " + fmt(ind.humidity) + " % / Point de rosee: " + fmt(ind.dewPoint) + " C"
@@ -167,6 +168,10 @@ def mainPage() {
             input "allowedModes", "mode", title: "Modes autorises pour les SMS (vide = tous)", required: false, multiple: true
             input "minMinutesBetweenSms", "number", title: "Delai min. entre 2 SMS Ouvrir (min)", defaultValue: 120, required: true
             input "evalIntervalMinutes", "enum", title: "Frequence evaluation", options: ["5": "5 min", "10": "10 min", "15": "15 min", "30": "30 min"], defaultValue: "15", required: true
+            input "eventMode", "enum", title: "Reaction immediate aux evenements (hors cycle planifie)",
+                options: ["co2": "CO2 seulement (recommande)", "all": "Tous les capteurs (charge hub elevee)", "none": "Aucune - cycle planifie seulement"],
+                defaultValue: "co2", required: true
+            input "minEventEvalMinutes", "number", title: "Delai min. entre 2 evaluations sur evenement (min)", defaultValue: 2, required: true
             input "runEvalNow", "bool", title: "Forcer evaluation", defaultValue: false, submitOnChange: true
         }
 
@@ -201,20 +206,23 @@ def initialize() {
     if (state.co2ActiveIds == null) state.co2ActiveIds = []
     if (state.humVentActive == null) state.humVentActive = false
     if (state.mixingActive == null) state.mixingActive = false
+    if (state.staleIds == null) state.staleIds = []
+    state.evalPending = false
     migrateFanState()
 
-    subscribe(outdoorWeather, "temperature", eventHandler)
-    subscribe(outdoorWeather, "humidity", eventHandler)
-    subscribe(outdoorWeather, "dewpoint", eventHandler)
-    subscribe(indoorTempSensors, "temperature", eventHandler)
-    if (indoorHumSensors) subscribe(indoorHumSensors, "humidity", eventHandler)
-    if (airQualitySensors) subscribe(airQualitySensors, "carbonDioxide", eventHandler)
-    if (contactSensors) subscribe(contactSensors, "contact", eventHandler)
-
-    if (pres1) subscribe(pres1, "presence", eventHandler)
-    if (pres2) subscribe(pres2, "presence", eventHandler)
-    if (pres3) subscribe(pres3, "presence", eventHandler)
-    if (pres4) subscribe(pres4, "presence", eventHandler)
+    // Abonnements reduits : chaque evenement declenche une evaluation complete
+    // (lectures de tous les capteurs), donc on ne s'abonne qu'au strict necessaire.
+    // Les fenetres (affichage seulement) et les presences (lues au moment du SMS)
+    // ne declenchent plus rien.
+    String mode = (settings.eventMode ?: "co2").toString()
+    if (mode == "all") {
+        subscribe(outdoorWeather, "temperature", eventHandler)
+        subscribe(outdoorWeather, "humidity", eventHandler)
+        subscribe(outdoorWeather, "dewpoint", eventHandler)
+        subscribe(indoorTempSensors, "temperature", eventHandler)
+        if (indoorHumSensors) subscribe(indoorHumSensors, "humidity", eventHandler)
+    }
+    if (mode != "none" && airQualitySensors) subscribe(airQualitySensors, "carbonDioxide", eventHandler)
 
     String interval = (settings.evalIntervalMinutes ?: "15").toString()
     if (interval == "5") runEvery5Minutes(evaluateThermalConditions)
@@ -226,10 +234,28 @@ def initialize() {
 }
 
 def eventHandler(evt) {
-    runIn(10, "evaluateFromEvent")
+    // Un seul runIn par rafale : si une evaluation est deja planifiee, on ne
+    // reecrit pas la tache (chaque runIn est une ecriture en base).
+    long pendingSince = (state.evalPendingSince ?: 0L) as Long
+    if (state.evalPending && (now() - pendingSince) < 300000L) return
+    state.evalPending = true
+    state.evalPendingSince = now()
+    runIn(60, "evaluateFromEvent")
 }
 
 def evaluateFromEvent() {
+    state.evalPending = false
+    long minGapMs = intSetting("minEventEvalMinutes", 2) * 60000L
+    long lastEval = (state.lastEvalTime ?: 0L) as Long
+    long elapsed = now() - lastEval
+    if (elapsed < minGapMs) {
+        // Trop tot : on reporte une seule fois a la fin du delai au lieu d'evaluer.
+        long waitSec = Math.max(5L, (minGapMs - elapsed).intdiv(1000L) as long) + 1L
+        state.evalPending = true
+        state.evalPendingSince = now()
+        runIn((int) waitSec, "evaluateFromEvent")
+        return
+    }
     runEvaluation(false)
 }
 
@@ -241,10 +267,14 @@ def evaluateThermalConditions() {
 // LOGIQUE PRINCIPALE
 // =====================================================================
 
-def runEvaluation(boolean logToForms) {
-    Map ext = getOutdoorWeatherData(settings.outdoorWeather)
-    Map ind = getIndoorAverageData(settings.indoorTempSensors, settings.indoorHumSensors)
-    Map air = getAirQualityData(settings.airQualitySensors, true)
+def runEvaluation(boolean scheduledRun) {
+    state.lastEvalTime = now()
+    // La verification de fraicheur (getLastActivity = requete en base par appareil)
+    // n'est faite que sur le cycle planifie ; les evaluations sur evenement reutilisent le cache.
+    List<String> staleIds = scheduledRun ? refreshStaleIds() : currentStaleIds()
+    Map ext = getOutdoorWeatherData(settings.outdoorWeather, staleIds)
+    Map ind = getIndoorAverageData(settings.indoorTempSensors, settings.indoorHumSensors, staleIds)
+    Map air = getAirQualityData(settings.airQualitySensors, true, staleIds)
 
     List<String> excluded = []
     if (ind.excludedNames) excluded.addAll(ind.excludedNames)
@@ -260,7 +290,7 @@ def runEvaluation(boolean logToForms) {
     // Aucun capteur interieur de temperature valide : repli sur CO2 uniquement
     if (ind.temperature == null) {
         boolean co2Only = (air?.co2Exceeded ?: false) && !isTooColdOutside
-        state.currentAdvice = co2Only ? ("VENTILATION FORCEE (CO2: " + air.triggeredSensor + ") - temp. int. indisponible") : "CAPTEURS INTERIEURS INDISPONIBLES"
+        setStateIfChanged("currentAdvice", co2Only ? ("VENTILATION FORCEE (CO2: " + air.triggeredSensor + ") - temp. int. indisponible") : "CAPTEURS INTERIEURS INDISPONIBLES")
         manageVentilation(co2Only)
         return
     }
@@ -284,7 +314,7 @@ def runEvaluation(boolean logToForms) {
     // 1. Brassage interne avec hysteresis
     boolean wasMixing = state.mixingActive ?: false
     boolean needInternalMixing = !wasMixing ? (inSpread >= maxSpread) : (inSpread >= (maxSpread - hyst))
-    state.mixingActive = needInternalMixing
+    setStateIfChanged("mixingActive", needInternalMixing)
 
     // 2. Free cooling avec hysteresis (seulement si la meteo est fiable)
     boolean isFavorableThermal = false
@@ -300,7 +330,7 @@ def runEvaluation(boolean logToForms) {
                     (!checkDewDiff || inDew == null || extDew <= (inDew + hyst))
             }
         }
-        state.currentlyFavorable = isFavorableThermal
+        setStateIfChanged("currentlyFavorable", isFavorableThermal)
         notifyFreeCoolingIfNeeded(inTemp, extTemp)
     }
 
@@ -317,7 +347,7 @@ def runEvaluation(boolean logToForms) {
             tooHumid = (inHum > (maxHumLimit - humHyst)) && (extDew <= (inDew + hyst))
         }
     }
-    state.humVentActive = tooHumid
+    setStateIfChanged("humVentActive", tooHumid)
 
     // 5. Alerte Air Sec avec hysteresis
     if (inHum != null) {
@@ -347,10 +377,10 @@ def runEvaluation(boolean logToForms) {
         advice = "VENTILATION ARRETEE"
     }
     if (!weatherOk) advice += " - METEO INDISPONIBLE"
-    state.currentAdvice = advice
+    setStateIfChanged("currentAdvice", advice)
 
     manageVentilation(finalVentilationNeeded)
-    if (logToForms) logToGoogleForms(ind, ext, air, advice)
+    if (scheduledRun) logToGoogleForms(ind, ext, air, advice)
 }
 
 def notifyFreeCoolingIfNeeded(BigDecimal inTemp, BigDecimal extTemp) {
@@ -421,7 +451,7 @@ def handleStaleSensorNotifications(List<String> currentExcluded) {
             stillAlerted.addAll(newlyStale)
         }
     }
-    state.alertedStaleDevices = stillAlerted
+    setStateIfChanged("alertedStaleDevices", stillAlerted)
 }
 
 // =====================================================================
@@ -503,17 +533,49 @@ def googleFormsCallback(response, data) {
 // LECTURE DES CAPTEURS
 // =====================================================================
 
-boolean isDeviceResponsive(dev, int maxHours) {
+// Verification couteuse (requete en base) : appelee seulement par refreshStaleIds().
+boolean hasRecentActivity(dev, int maxHours) {
     if (!dev) return false
-    if (dev.hasAttribute("healthStatus") && dev.currentValue("healthStatus") == "offline") return false
     Date lastAct = dev.getLastActivity()
     if (!lastAct) return false
     return ((now() - lastAct.time) <= (maxHours * 3600000L))
 }
 
-Map getOutdoorWeatherData(weatherDev) {
+// Recalcule la liste des appareils muets et la met en cache dans l'etat.
+List<String> refreshStaleIds() {
+    int indoorHours = intSetting("maxIndoorInactivityHours", 4)
+    int weatherHours = intSetting("maxWeatherInactivityHours", 3)
+    List<String> stale = []
+    if (settings.outdoorWeather && !hasRecentActivity(settings.outdoorWeather, weatherHours)) {
+        stale << settings.outdoorWeather.id.toString()
+    }
+    [settings.indoorTempSensors, settings.indoorHumSensors, settings.airQualitySensors].each { list ->
+        list?.each { dev -> if (!hasRecentActivity(dev, indoorHours)) stale << dev.id.toString() }
+    }
+    stale = stale.unique()
+    setStateIfChanged("staleIds", stale)
+    state.staleCheckedAt = now()
+    return stale
+}
+
+// Cache de fraicheur ; rafraichi si absent ou plus vieux que deux cycles planifies.
+List<String> currentStaleIds() {
+    long maxAgeMs = intSetting("evalIntervalMinutes", 15) * 2L * 60000L
+    long checkedAt = (state.staleCheckedAt ?: 0L) as Long
+    if (state.staleIds == null || (now() - checkedAt) > maxAgeMs) return refreshStaleIds()
+    return (state.staleIds as List<String>)
+}
+
+// Verification bon marche : healthStatus est en memoire, la fraicheur vient du cache.
+boolean isDeviceResponsive(dev, List<String> staleIds) {
+    if (!dev) return false
+    if (dev.hasAttribute("healthStatus") && dev.currentValue("healthStatus") == "offline") return false
+    return !(dev.id.toString() in staleIds)
+}
+
+Map getOutdoorWeatherData(weatherDev, List<String> staleIds) {
     if (!weatherDev) return null
-    if (!isDeviceResponsive(weatherDev, intSetting("maxWeatherInactivityHours", 3))) return null
+    if (!isDeviceResponsive(weatherDev, staleIds)) return null
     def rawT = weatherDev.currentValue("temperature")
     if (rawT == null) return null
     BigDecimal extTemp = rawT as BigDecimal
@@ -536,8 +598,7 @@ Map getOutdoorWeatherData(weatherDev) {
     return [temperature: extTemp, humidity: extHum, dewPoint: extDewPoint, dewSource: dewSource]
 }
 
-Map getIndoorAverageData(tempSensors, humSensors) {
-    int maxHours = intSetting("maxIndoorInactivityHours", 4)
+Map getIndoorAverageData(tempSensors, humSensors, List<String> staleIds) {
     List<BigDecimal> validTemps = []
     List<BigDecimal> validHums = []
     List<String> excluded = []
@@ -545,7 +606,7 @@ Map getIndoorAverageData(tempSensors, humSensors) {
 
     tempSensors?.each { dev ->
         def rawT = dev.currentValue("temperature")
-        if (isDeviceResponsive(dev, maxHours) && rawT != null) {
+        if (isDeviceResponsive(dev, staleIds) && rawT != null) {
             BigDecimal adjustedT = r2((rawT as BigDecimal) + decSetting("offT_" + dev.id, 0.0))
             if (adjustedT >= 5.0 && adjustedT <= 45.0) {
                 validTemps << adjustedT
@@ -570,7 +631,7 @@ Map getIndoorAverageData(tempSensors, humSensors) {
     humSensors?.each { dev ->
         if (!tempSensors?.find { it.id == dev.id }) {
             def rawH = dev.currentValue("humidity")
-            if (isDeviceResponsive(dev, maxHours) && rawH != null) {
+            if (isDeviceResponsive(dev, staleIds) && rawH != null) {
                 BigDecimal adjustedH = r1((rawH as BigDecimal) + decSetting("offH_" + dev.id, 0.0))
                 if (adjustedH >= 0.0 && adjustedH <= 100.0) validHums << adjustedH
             } else {
@@ -592,9 +653,8 @@ Map getIndoorAverageData(tempSensors, humSensors) {
     return result
 }
 
-Map getAirQualityData(airSensors, boolean updateState = true) {
+Map getAirQualityData(airSensors, boolean updateState, List<String> staleIds) {
     if (!airSensors) return null
-    int maxHours = intSetting("maxIndoorInactivityHours", 4)
     int globalTh = intSetting("maxCo2Threshold", 1000)
     int co2Hyst = intSetting("co2Hysteresis", 50)
     List<String> prevActiveIds = (state.co2ActiveIds ?: []) as List<String>
@@ -606,7 +666,7 @@ Map getAirQualityData(airSensors, boolean updateState = true) {
 
     airSensors.each { dev ->
         def co2 = dev.currentValue("carbonDioxide")
-        if (isDeviceResponsive(dev, maxHours) && co2 != null) {
+        if (isDeviceResponsive(dev, staleIds) && co2 != null) {
             int val = (co2 as BigDecimal).intValue()
             if (val >= 250 && val <= 10000) {
                 co2Values << val
@@ -631,7 +691,7 @@ Map getAirQualityData(airSensors, boolean updateState = true) {
     }
 
     if (updateState) {
-        state.co2ActiveIds = newActiveIds
+        setStateIfChanged("co2ActiveIds", newActiveIds)
     }
 
     if (co2Values.isEmpty()) {
@@ -669,6 +729,11 @@ BigDecimal calculateDewPoint(BigDecimal tempC, BigDecimal relHum) {
 // =====================================================================
 // UTILITAIRES
 // =====================================================================
+
+// N'ecrit dans l'etat que si la valeur change (evite une sauvegarde inutile).
+void setStateIfChanged(String key, value) {
+    if (state[key] != value) state[key] = value
+}
 
 BigDecimal decSetting(String name, BigDecimal dflt) {
     def v = settings[name]

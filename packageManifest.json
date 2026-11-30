@@ -1,9 +1,9 @@
 {
   "packageName": "Benoit Hubitat Custom Suite",
   "author": "Benoit Tremblay",
-  "version": "1.0.50",
+  "version": "1.0.51",
   "minimumHEVersion": "2.3.0",
-  "dateReleased": "2026-10-20",
+  "dateReleased": "2026-11-30",
   "apps": [
     {
       "id": "7a8b9c1d-2222-3333-4444-555566667777",

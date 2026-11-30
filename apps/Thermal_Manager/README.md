@@ -56,6 +56,20 @@ Application Groovy sur mesure pour **Hubitat Elevation** qui combine l'équilibr
 | **Delta T** | Écart d'arrêt (Hystérésis) | Seuil bas pour couper le ventilateur. | `1.5 °C` |
 | **Point de Rosée** | Seuil Max d'ouverture | Point de rosée extérieur à ne pas dépasser pour garder l'air sec. | `15.5 °C` |
 | **Notifications** | Appareil de notification | Votre dispositif d'alerte (ex. SMS Voip.ms). | *Optionnel* |
+| **SMS et Fréquence** | Fréquence évaluation | Cycle planifié d'évaluation complète (5 à 30 min). | `15 min` |
+| **SMS et Fréquence** | Réaction immédiate aux événements | `CO2 seulement` (recommandé), `Tous les capteurs` ou `Aucune`. | `CO2 seulement` |
+| **SMS et Fréquence** | Délai min. entre 2 évaluations sur événement | Garde-fou contre les rafales d'événements. | `2 min` |
+
+---
+
+## ⚡ Charge du hub
+
+L'application est conçue pour peser le moins possible sur le hub :
+
+* **Abonnements minimaux.** Par défaut, seuls les capteurs de CO2 déclenchent une évaluation hors cycle. Les capteurs de température, d'humidité, la météo, les fenêtres et les présences sont lus au moment de l'évaluation planifiée, pas à chaque événement. L'option `Tous les capteurs` restaure l'ancien comportement réactif au prix d'une charge nettement plus élevée.
+* **Regroupement des rafales.** Une rafale d'événements ne planifie qu'une seule évaluation (60 s plus tard), et deux évaluations sur événement sont espacées d'au moins le délai configuré.
+* **Fraîcheur des capteurs en cache.** La détection des capteurs muets (`getLastActivity`, une requête en base par appareil) n'est faite qu'au cycle planifié ; les évaluations sur événement réutilisent le résultat.
+* **État écrit seulement s'il change.** Les variables d'état ne sont réécrites que lorsqu'une valeur change réellement.
 
 ---
 
