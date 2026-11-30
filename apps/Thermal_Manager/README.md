@@ -56,9 +56,19 @@ Application Groovy sur mesure pour **Hubitat Elevation** qui combine l'équilibr
 | **Delta T** | Écart d'arrêt (Hystérésis) | Seuil bas pour couper le ventilateur. | `1.5 °C` |
 | **Point de Rosée** | Seuil Max d'ouverture | Point de rosée extérieur à ne pas dépasser pour garder l'air sec. | `15.5 °C` |
 | **Notifications** | Appareil de notification | Votre dispositif d'alerte (ex. SMS Voip.ms). | *Optionnel* |
+| **Ventilation** | Méthode de commande du ventilateur | `Temps min. de ventilation` (sans hold, la programmation Ecobee continue) ou `Fan On` (crée un hold). | `Temps min.` |
+| **Ventilation** | Minutes de ventilation par heure | Valeur appliquée pendant que l'app ventile, puis l'ancienne valeur est restaurée. | `55` |
 | **SMS et Fréquence** | Fréquence évaluation | Cycle planifié d'évaluation complète (5 à 30 min). | `15 min` |
 | **SMS et Fréquence** | Réaction immédiate aux événements | `CO2 seulement` (recommandé), `Tous les capteurs` ou `Aucune`. | `CO2 seulement` |
 | **SMS et Fréquence** | Délai min. entre 2 évaluations sur événement | Garde-fou contre les rafales d'événements. | `2 min` |
+
+---
+
+## 🌀 Ventilateur sans hold (Ecobee)
+
+Sur un Ecobee, `Fan On` crée un maintien (« Hold: Fan On ») qui fige aussi les consignes : la programmation ne change plus la température tant que le maintien est actif. Par défaut, l'application utilise plutôt le **temps minimal de ventilation par heure** (`setFanMinOnTime`, 5 à 55 min), qui est un simple réglage du thermostat. Les consignes et les conforts continuent de suivre la programmation. À l'arrêt, l'application remet la valeur qui était en place avant son intervention.
+
+Cette méthode exige un driver qui expose `setFanMinOnTime`, comme celui d'Ecobee Suite. Sinon, l'application revient à `Fan On` / `Fan Auto` et l'affiche dans la page de configuration.
 
 ---
 
