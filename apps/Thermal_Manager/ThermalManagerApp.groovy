@@ -50,6 +50,7 @@ def mainPage() {
                     BigDecimal deltaT = r2(ind.temperature - ext.temperature)
                     BigDecimal deltaDew = (ind.dewPoint != null && ext.dewPoint != null) ? r2(ind.dewPoint - ext.dewPoint) : null
                     paragraph "Ecarts (Int - Ext) : Delta T = " + deltaT + " C / Delta PR = " + fmt(deltaDew) + " C"
+                    paragraph "Seuil free cooling effectif : " + fmt(effectiveMinIndoorTempForCooling()) + " C (le plus eleve entre le reglage " + fmt(decSetting("minIndoorTempForCooling", 22.5)) + " C et la consigne de chauffage + " + fmt(decSetting("heatMarginForCooling", 1.5)) + " C)"
                 }
 
                 List openWindows = settings.contactSensors?.findAll { it.currentValue("contact") == "open" }*.displayName ?: []
@@ -145,6 +146,7 @@ def mainPage() {
 
         section("7. Seuils Free Cooling") {
             input "minIndoorTempForCooling", "decimal", title: "Temp interieure min (C)", defaultValue: 22.5, required: true
+            input "heatMarginForCooling", "decimal", title: "Marge min. au-dessus de la consigne de chauffage du thermostat (C) - le seuil reel est le plus eleve des deux", defaultValue: 1.5, required: false
             input "minDeltaT", "decimal", title: "Delta T minimal (C)", defaultValue: 1.5, required: true
             input "maxOutdoorDewPoint", "decimal", title: "Point de rosee ext max (C)", defaultValue: 16.0, required: true
             input "requireLowerOutdoorDewPoint", "bool", title: "PR ext inferieur au PR int ?", defaultValue: true
@@ -317,7 +319,7 @@ def runEvaluation(boolean scheduledRun) {
     BigDecimal hyst = decSetting("hysteresisTemp", 0.5)
     BigDecimal humHyst = decSetting("humidityHysteresis", 2.0)
     BigDecimal maxSpread = decSetting("maxInternalTempSpread", 2.0)
-    BigDecimal minInTemp = decSetting("minIndoorTempForCooling", 22.5)
+    BigDecimal minInTemp = effectiveMinIndoorTempForCooling()
     BigDecimal reqDeltaT = decSetting("minDeltaT", 1.5)
     BigDecimal maxExtDew = decSetting("maxOutdoorDewPoint", 16.0)
     BigDecimal maxHumLimit = decSetting("maxHumidityThreshold", 60.0)
@@ -394,6 +396,31 @@ def runEvaluation(boolean scheduledRun) {
 
     manageVentilation(finalVentilationNeeded)
     if (scheduledRun) logToGoogleForms(ind, ext, air, advice)
+}
+
+// Seuil free cooling effectif : jamais sous la consigne de chauffage du thermostat + marge.
+// Evite qu en hiver le free cooling (ventilateur + echangeur) demarre des que la consigne est atteinte,
+// refroidisse la maison et relance le chauffage.
+BigDecimal effectiveMinIndoorTempForCooling() {
+    BigDecimal base = decSetting("minIndoorTempForCooling", 22.5)
+    BigDecimal heatSp = currentHeatingSetpoint()
+    if (heatSp == null) return base
+    BigDecimal floorTemp = heatSp + decSetting("heatMarginForCooling", 1.5)
+    return (floorTemp > base) ? floorTemp : base
+}
+
+BigDecimal currentHeatingSetpoint() {
+    def t = settings.thermostatDevice
+    if (!t) return null
+    String mode = (t.currentValue("thermostatMode") ?: "").toString()
+    if (mode == "off" || mode == "cool") return null
+    def v = t.currentValue("heatingSetpoint")
+    if (v == null) return null
+    try {
+        return new BigDecimal(v.toString())
+    } catch (e) {
+        return null
+    }
 }
 
 def notifyFreeCoolingIfNeeded(BigDecimal inTemp, BigDecimal extTemp) {
