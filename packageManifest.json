@@ -1,7 +1,7 @@
 {
   "packageName": "Benoit Hubitat Custom Suite",
   "author": "Benoit Tremblay",
-  "version": "1.0.52",
+  "version": "1.0.53",
   "minimumHEVersion": "2.3.0",
   "dateReleased": "2026-11-30",
   "apps": [
@@ -9,7 +9,7 @@
       "id": "7a8b9c1d-2222-3333-4444-555566667777",
       "name": "Gestionnaire Thermique (Delta T & Point de Rosée)",
       "namespace": "custom",
-      "location": "https://raw.githubusercontent.com/MoquinAmyot/hubitat-custom/main/apps/Thermal_Manager/ThermalManagerApp.groovy",
+      "location": "https://raw.githubusercontent.com/CavalierTechno/hubitat-custom/main/apps/Thermal_Manager/ThermalManagerApp.groovy",
       "required": true,
       "oauth": false,
       "primary": true
@@ -18,7 +18,7 @@
       "id": "73b33491-d8ed-47f2-a9f6-475c4413232c",
       "name": "Vérification de santé des appareils",
       "namespace": "custom",
-      "location": "https://raw.githubusercontent.com/MoquinAmyot/hubitat-custom/main/apps/device_health/verification-sante-appareils.groovy",
+      "location": "https://raw.githubusercontent.com/CavalierTechno/hubitat-custom/main/apps/device_health/verification-sante-appareils.groovy",
       "required": true,
       "oauth": false,
       "primary": false
@@ -27,7 +27,7 @@
       "id": "9f8e7d6c-5555-4444-3333-222211110000",
       "name": "Gestionnaire de Batteries Bas Niveau",
       "namespace": "custom",
-      "location": "https://raw.githubusercontent.com/MoquinAmyot/hubitat-custom/main/apps/battery_monitor/BatteryMonitorApp.groovy",
+      "location": "https://raw.githubusercontent.com/CavalierTechno/hubitat-custom/main/apps/battery_monitor/BatteryMonitorApp.groovy",
       "required": true,
       "oauth": false,
       "primary": false
@@ -36,7 +36,7 @@
       "id": "eventMapperApp",
       "name": "Mappeur d'Événements HTTP (SMS & Lumières)",
       "namespace": "custom",
-      "location": "https://raw.githubusercontent.com/MoquinAmyot/hubitat-custom/main/apps/event_mapper/EventMapperApp.groovy",
+      "location": "https://raw.githubusercontent.com/CavalierTechno/hubitat-custom/main/apps/event_mapper/EventMapperApp.groovy",
       "required": true,
       "description": "Permet de lier un point d'entrée Maker API unique (Virtual Text) à une table de correspondance pour envoyer des SMS et allumer des lumières."
     },
@@ -45,7 +45,7 @@
             "name": "Moniteur d'État des Appareils (SMS)",
             "namespace": "custom",
             "author": "Benoit Tremblay",
-            "location": "https://raw.githubusercontent.com/MoquinAmyot/hubitat-custom/main/apps/device_state_monitor/DeviceStateMonitorApp.groovy",
+            "location": "https://raw.githubusercontent.com/CavalierTechno/hubitat-custom/main/apps/device_state_monitor/DeviceStateMonitorApp.groovy",
             "required": true,
             "description": "Surveille une sélection d'appareils et envoie un SMS via Voip.ms à chaque changement d'état."
         },
@@ -54,7 +54,7 @@
             "name": "Enregistreur de Données d'Éclairage (Google Forms & CSV)",
             "namespace": "custom",
             "author": "Benoit Tremblay",
-            "location" : "https://raw.githubusercontent.com/MoquinAmyot/hubitat-custom/main/apps/LightingDataLoggerApp/LightingDataLoggerApp.groovy",
+            "location" : "https://raw.githubusercontent.com/CavalierTechno/hubitat-custom/main/apps/LightingDataLoggerApp/LightingDataLoggerApp.groovy",
             "required": true,
             "description": "Enregistre l'heure, les Lux Hue et l'état des 7 switches (Avant/Arrière) vers Google Forms (Google Sheets) et/ou fichier CSV local."
         }
@@ -64,14 +64,14 @@
       "id": "1d2c3b4a-7777-6666-5555-443322110000",
       "name": "Voip.ms SMS Notifier",
       "namespace": "custom",
-      "location": "https://raw.githubusercontent.com/MoquinAmyot/hubitat-custom/main/drivers/voip_sms_driver/voipms_sms_driver.groovy",
+      "location": "https://raw.githubusercontent.com/CavalierTechno/hubitat-custom/main/drivers/voip_sms_driver/voipms_sms_driver.groovy",
       "required": true
     },
 {
       "id": "virtualTextDeviceben",
       "name": "Virtual Text Device",
       "namespace": "custom",
-      "location": "https://raw.githubusercontent.com/MoquinAmyot/hubitat-custom/main/drivers/virtual_text_device/Virtual_Text_Device.groovy",
+      "location": "https://raw.githubusercontent.com/CavalierTechno/hubitat-custom/main/drivers/virtual_text_device/Virtual_Text_Device.groovy",
       "required": true,
       "description": "Appareil virtuel de texte servant de passerelle pour les webhooks Maker API."
     }
