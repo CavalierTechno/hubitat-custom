@@ -1,5 +1,5 @@
 /*
- * ESP32-C6 Multi-Sensor (LD2410 + SHT31 + BH1750) — pilote Zigbee Hubitat
+ * XIAO ESP32-C6 Multi-Capteur Zigbee (LD2410 + SHT31 + BH1750) — pilote Hubitat
  * Fonctionne aussi avec la variante LD2410 seul (modele XIAO-ESP32C6-LD2410).
  *
  * Endpoints : 0x01 Occupancy (0x0406) | 0x02 Temperature (0x0402) + Humidite (0x0405) | 0x03 Luminosite (0x0400)
@@ -12,7 +12,7 @@ import groovy.transform.Field
 @Field static final Integer EP_LUX = 0x03
 
 metadata {
-    definition(name: "ESP32-C6 Multi-Sensor (LD2410 + SHT31 + BH1750)", namespace: "custom", author: "Benoit Tremblay") {
+    definition(name: "XIAO ESP32-C6 Multi-Capteur Zigbee (LD2410 + SHT31 + BH1750)", namespace: "custom", author: "Benoit Tremblay") {
         capability "PresenceSensor"
         capability "IlluminanceMeasurement"
         capability "TemperatureMeasurement"

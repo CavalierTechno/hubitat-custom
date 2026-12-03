@@ -77,7 +77,7 @@
     },
     {
       "id": "b1bcaee2-cea1-4e3a-9c1c-99774e6add30",
-      "name": "ESP32-C6 Multi-Sensor (LD2410 + SHT31 + BH1750)",
+      "name": "XIAO ESP32-C6 Multi-Capteur Zigbee (LD2410 + SHT31 + BH1750)",
       "namespace": "custom",
       "location": "https://raw.githubusercontent.com/CavalierTechno/hubitat-custom/main/drivers/esp32_c6_multisensor/ESP32C6MultiSensor.groovy",
       "required": false,

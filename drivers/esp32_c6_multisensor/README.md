@@ -48,6 +48,9 @@ Le module est alimenté sur secteur et rejoint le réseau en **routeur Zigbee**,
 
 ## Installation dans Hubitat
 
+Nom du pilote dans Hubitat : **XIAO ESP32-C6 Multi-Capteur Zigbee (LD2410 + SHT31 + BH1750)** (namespace `custom`).
+
+
 1. Installe le pilote avec **Hubitat Package Manager** (paquet « Benoit Hubitat Custom Suite »), ou à la main : **Drivers Code -> New Driver**, colle `ESP32C6MultiSensor.groovy`, puis clique sur **Save**.
 2. **Devices -> Add Device -> Zigbee**, puis alimente le module. Le fingerprint sélectionne le pilote automatiquement.
 3. Si le pilote a été assigné à la main, clique sur **Configure**. C'est indispensable : sans *bind*, le module n'envoie aucun rapport à Hubitat.
